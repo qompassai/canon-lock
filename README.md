@@ -1,5 +1,7 @@
 # Canon-Lock — character-consistency QA for game & VN art
 
+<a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
+
 **Is this new art still the same character?** Canon-Lock checks a
 candidate portrait, expression sheet, sprite, or turnaround against a
 canonical reference and a written _character bible_ (hair, eyes,
@@ -34,8 +36,24 @@ flag. Gates: `npm run check` (wrapper positive control + Canon-Lock
 hermetic control + Firestore rules compile check against the
 emulator + typecheck/build).
 
+## Demo
+
+Live demo: https://canon-lock.web.app
+
+[![Canon-Lock demo video](https://i.ytimg.com/vi/CoQZs_r6_Rk/hqdefault.jpg)](https://youtu.be/CoQZs_r6_Rk)
+
+Demo video (59 s) — recorded against the live app; two waiting stretches shortened, disclosed in the video notes.
+
 Built for the Firebase #BuildHybridAI hackathon on the estate's
 `firebase-hybrid-web` cell — the starter-tree documentation follows.
+
+## Contact
+
+Qompass AI — https://qompass.ai · GitHub: https://github.com/qompassai · <a href="https://orcid.org/0000-0002-0302-4812"><img src="https://img.shields.io/badge/ORCID-0000--0002--0302--4812-green?style=flat-square&logo=orcid" alt="ORCID"></a> · Zenodo community: https://zenodo.org/communities/qompassai
+
+## License
+
+This project is licensed under the [Apache License, Version 2.0](./LICENSE).
 
 ---
 

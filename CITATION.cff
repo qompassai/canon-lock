@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Canon-Lock"
+authors:
+  - family-names: "Porter"
+    given-names: "Matthew A."
+    orcid: "https://orcid.org/0000-0002-0302-4812"
+    affiliation: "Qompass AI"
+version: "1.0.0"
+date-released: 2026-11-30
+license: "Apache-2.0"
+repository-code: "https://github.com/qompassai/canon-lock"
+abstract: "Canon-Lock — character-consistency QA for game & VN art: deterministic checks first, Gemini Nano on-device, cloud deep pass via Firebase AI Logic"
