@@ -1,6 +1,7 @@
 # Canon-Lock — character-consistency QA for game & VN art
 
 <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
+<a href="https://doi.org/10.5281/zenodo.24697633"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24697633.svg" alt="DOI"></a>
 
 **Is this new art still the same character?** Canon-Lock checks a
 candidate portrait, expression sheet, sprite, or turnaround against a
