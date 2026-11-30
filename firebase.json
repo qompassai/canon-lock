@@ -1,0 +1,14 @@
+{
+  "emulators": {
+    "auth": { "port": 9099 },
+    "firestore": { "port": 8080 },
+    "hosting": { "port": 5000 }
+  },
+  "firestore": { "indexes": "firestore.indexes.json", "rules": "firestore.rules" },
+  "hosting": {
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "public": "dist",
+    "rewrites": [{ "destination": "/index.html", "source": "**" }]
+  },
+  "remoteconfig": { "template": "remoteconfig.template.json" }
+}

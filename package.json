@@ -1,0 +1,29 @@
+{
+  "description": "Canon-Lock: character-consistency QA for game/VN art, built on the firebase-hybrid-web cell (Firebase AI Logic hybrid inference: on-device quick pass + cloud deep pass).",
+  "name": "canon-lock",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "check": "npm run lint && npm run control && npm run canon-control && npm run store-paths && npm run rules-check && npm run build",
+    "control": "node test/positive-control.mjs",
+    "dev": "vite",
+    "preview": "vite preview",
+    "canon-control": "node test/canon-control.mjs",
+    "rules-check": "../tooling/node_modules/.bin/firebase emulators:exec --only firestore --project demo-canon-lock \"node scripts/rules-compile-check.mjs\"",
+    "rules-test": "../tooling/node_modules/.bin/firebase emulators:exec --only firestore --project demo-canon-lock \"node test/rules-behaviour.mjs\"",
+    "store-paths": "node test/store-paths-control.mjs",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "dependencies": {
+    "firebase": "^12.19.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@firebase/rules-unit-testing": "5.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
+}

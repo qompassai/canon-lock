@@ -1,0 +1,11 @@
+{
+  "parameterGroups": {},
+  "parameters": {
+    "canonlock_config_version": {
+      "defaultValue": {
+        "value": "1"
+      },
+      "valueType": "STRING"
+    }
+  }
+}

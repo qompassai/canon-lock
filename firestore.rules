@@ -1,0 +1,186 @@
+rules_version = '2';
+
+// ===============================================================
+// Canon-Lock Firestore Security Rules
+// Default-deny AND shape-validated (upgraded 2026-11-29 from the
+// cell's owner-only starter; owner-only semantics preserved).
+// ===============================================================
+//
+// Assumed Data Model
+// ---------------------------------------------------------------
+// Derived from src/lib/canon-core.ts and src/lib/canon-store.ts —
+// canon-store.ts is the app's ONLY Firestore reader/writer, and
+// every write is an addDoc into the owner's per-user tree.
+//
+// Collection: users/{uid}/bibles/{bibleId}
+//   Written by FirestoreStore.saveBible ({ ...bible }).
+//   Fields (ALL required, no others allowed):
+//     - name:        string, 1..200 chars — character name
+//     - hair:        string, 0..1000 chars
+//     - eyes:        string, 0..1000 chars
+//     - outfit:      string, 0..1000 chars
+//     - accessories: list, <= 50 entries — signature accessories
+//     - palette:     list, <= 64 entries — #RRGGBB hex strings
+//     - proportions: string, 0..1000 chars
+//
+// Collection: users/{uid}/verdicts/{verdictId}
+//   Written by FirestoreStore.saveVerdict ({ ...v }).
+//   Required: bibleName, overall, createdAt, payload.
+//   Optional: deviceSource, cloudSource. No other fields allowed.
+//     - bibleName:    string, 1..200 chars
+//     - overall:      one of 'ON-MODEL' | 'DRIFT FLAGGED' | 'REVIEW'
+//                     (device pass — aggregateVerdict in canon-core)
+//                     or 'on-model' | 'drift' (cloud pass — the
+//                     overall enum of CLOUD_RESPONSE_JSON_SCHEMA)
+//     - deviceSource: 'ON_DEVICE' | 'IN_CLOUD' | 'UNKNOWN'
+//                     (InferenceSource in hybrid-core.ts)
+//     - cloudSource:  'ON_DEVICE' | 'IN_CLOUD' | 'UNKNOWN'
+//     - createdAt:    number — client epoch milliseconds. The app
+//                     sends Date.now() (verified: no serverTimestamp
+//                     anywhere in src/), so NO request.time equality
+//                     is required; sanity is 0 < createdAt <
+//                     4102444800000 (2100-01-01T00:00:00Z).
+//                     Immutable on update.
+//     - payload:      map — the pass record: { traits } for the
+//                     device pass, { findings, checklist } for the
+//                     cloud pass. Keys limited to those three;
+//                     traits list <= 6, findings list <= 100,
+//                     checklist list <= 100. Element internals are
+//                     app-owned record data.
+//
+// Tree history (2026-11-29): both collections originally nested
+// under a 'canonlock' segment (users/{uid}/canonlock/bibles/...),
+// which is parity-invalid — document paths under it have 5
+// segments, so no such document can exist and the SDK's
+// collection() throws. The collections now sit directly under the
+// user document (3-segment collection paths, 4-segment document
+// paths). canon-store.ts was changed in the same act; the rules
+// behaviour matrix (npm run rules-test) covers the new tree.
+//
+// Known rules-language limitation, recorded honestly: Firestore
+// rules cannot iterate a list, so per-element validation of
+// accessories / palette entries (e.g. checking every palette
+// string is #RRGGBB) is not expressible. List type + size ARE
+// enforced here; element shape is guaranteed by the app's typed
+// writers (CharacterBible is the only producer).
+//
+// Everything outside the two Canon-Lock collections keeps the
+// starter semantics exactly: the whole users/{uid} tree is
+// owner-only, and the rest of the database is default-deny.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------
+    // Helper functions
+    // ---------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Owner = the signed-in user whose uid keys this tree.
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function boundedString(value, minLen, maxLen) {
+      return value is string
+        && value.size() >= minLen
+        && value.size() <= maxLen;
+    }
+
+    function isInferenceSource(value) {
+      return value in ['ON_DEVICE', 'IN_CLOUD', 'UNKNOWN'];
+    }
+
+    // ---------------------------------------------------------
+    // Domain validators (called on BOTH create and update)
+    // ---------------------------------------------------------
+
+    function isValidBible(data) {
+      return data.keys().hasAll(
+          ['name', 'hair', 'eyes', 'outfit', 'accessories', 'palette', 'proportions'])
+        && data.keys().hasOnly(
+          ['name', 'hair', 'eyes', 'outfit', 'accessories', 'palette', 'proportions'])
+        && boundedString(data.name, 1, 200)
+        && boundedString(data.hair, 0, 1000)
+        && boundedString(data.eyes, 0, 1000)
+        && boundedString(data.outfit, 0, 1000)
+        && boundedString(data.proportions, 0, 1000)
+        && data.accessories is list
+        && data.accessories.size() <= 50
+        && data.palette is list
+        && data.palette.size() <= 64;
+    }
+
+    function isValidVerdict(data) {
+      return data.keys().hasAll(['bibleName', 'overall', 'createdAt', 'payload'])
+        && data.keys().hasOnly(
+          ['bibleName', 'overall', 'createdAt', 'payload', 'deviceSource', 'cloudSource'])
+        && boundedString(data.bibleName, 1, 200)
+        && data.overall in ['ON-MODEL', 'DRIFT FLAGGED', 'REVIEW', 'on-model', 'drift']
+        && (!('deviceSource' in data) || isInferenceSource(data.deviceSource))
+        && (!('cloudSource' in data) || isInferenceSource(data.cloudSource))
+        && data.createdAt is number
+        && data.createdAt > 0
+        && data.createdAt < 4102444800000
+        && data.payload is map
+        && data.payload.keys().hasOnly(['traits', 'findings', 'checklist'])
+        && (!('traits' in data.payload)
+          || (data.payload.traits is list && data.payload.traits.size() <= 6))
+        && (!('findings' in data.payload)
+          || (data.payload.findings is list && data.payload.findings.size() <= 100))
+        && (!('checklist' in data.payload)
+          || (data.payload.checklist is list && data.payload.checklist.size() <= 100));
+    }
+
+    // ---------------------------------------------------------
+    // Canon-Lock collections: owner-only + shape-validated writes
+    // ---------------------------------------------------------
+
+    match /users/{uid}/bibles/{bibleId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidBible(request.resource.data);
+      allow update: if isOwner(uid) && isValidBible(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+
+    match /users/{uid}/verdicts/{verdictId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidVerdict(request.resource.data);
+      // createdAt is immutable: a verdict is a point-in-time record.
+      allow update: if isOwner(uid) && isValidVerdict(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(uid);
+    }
+
+    // ---------------------------------------------------------
+    // Rest of the per-user private tree — starter semantics
+    // preserved: reads owner-only anywhere under users/{uid};
+    // writes owner-only OUTSIDE the Canon-Lock collections (the
+    // guards below keep these grants from overlapping the
+    // validated matches above, so no unvalidated write path
+    // into bibles/verdicts exists).
+    // ---------------------------------------------------------
+
+    match /users/{uid}/{document=**} {
+      allow read: if isOwner(uid);
+    }
+
+    match /users/{uid}/{collection}/{docId} {
+      allow write: if isOwner(uid)
+        && collection != 'bibles' && collection != 'verdicts';
+    }
+
+    match /users/{uid}/{a}/{b}/{rest=**} {
+      allow write: if isOwner(uid) && a != 'bibles' && a != 'verdicts';
+    }
+
+    // Default deny.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
