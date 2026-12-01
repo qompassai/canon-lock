@@ -21,7 +21,12 @@ export interface ImageFacts {
   width: number;
   height: number;
   hasAlpha: boolean;
-  /** Dominant colours, largest first; fractions sum to ~1. */
+  /**
+   * Dominant colours, largest first. Extraction keeps buckets until
+   * they cover at least PALETTE_MASS_FLOOR of all pixels (hard cap
+   * PALETTE_MAX_COLORS), so fractions sum to ~1 for flat art and to
+   * at least the floor for painterly art.
+   */
   palette: Array<{ hex: string; fraction: number }>;
 }
 
@@ -76,6 +81,20 @@ export function colorDistance(a: [number, number, number], b: [number, number, n
 }
 
 /**
+ * Palette extraction depth. A fixed top-6 palette cannot represent
+ * painterly art: a real portrait spreads its pixel mass over hundreds
+ * of quantisation buckets, so the six largest hold only ~0.37 of the
+ * mass — and any coverage measured against that palette is capped at
+ * 0.37 no matter what the bible says (the 2026-11-30 cast-grade
+ * finding: the locked Wrenna portrait scored 37% against itself).
+ * Extraction therefore keeps the largest buckets until their combined
+ * mass reaches PALETTE_MASS_FLOOR, always returning at least the
+ * caller's maxColors and never more than PALETTE_MAX_COLORS.
+ */
+export const PALETTE_MASS_FLOOR = 0.9;
+export const PALETTE_MAX_COLORS = 24;
+
+/**
  * Extract image facts from raw RGBA pixels: dimensions, whether any
  * pixel is non-opaque, and the dominant colours (4-bit-per-channel
  * quantisation buckets, averaged back to representative colours).
@@ -104,21 +123,31 @@ export function extractImageFacts(
     buckets.set(key, bucket);
     total += 1;
   }
-  const palette = [...buckets.values()]
-    .sort((x, y) => y.n - x.n)
-    .slice(0, maxColors)
-    .map((bk) => ({
-      hex: rgbToHex(Math.round(bk.r / bk.n), Math.round(bk.g / bk.n), Math.round(bk.b / bk.n)),
-      fraction: total > 0 ? bk.n / total : 0,
-    }));
+  const sorted = [...buckets.values()].sort((x, y) => y.n - x.n);
+  const kept: typeof sorted = [];
+  let keptMass = 0;
+  for (const bk of sorted) {
+    if (kept.length >= PALETTE_MAX_COLORS) break;
+    if (kept.length >= maxColors && keptMass >= PALETTE_MASS_FLOOR) break;
+    kept.push(bk);
+    keptMass += total > 0 ? bk.n / total : 0;
+  }
+  const palette = kept.map((bk) => ({
+    hex: rgbToHex(Math.round(bk.r / bk.n), Math.round(bk.g / bk.n), Math.round(bk.b / bk.n)),
+    fraction: total > 0 ? bk.n / total : 0,
+  }));
   return { width, height, hasAlpha, palette };
 }
 
 /**
- * Fraction of the candidate's dominant-colour mass that sits within
- * `threshold` RGB distance of SOME bible palette colour. A candidate
- * drawn from the bible palette scores near 1; an off-palette
- * candidate scores low. Measured fact, not an AI opinion.
+ * Share of the candidate's extracted dominant-colour mass that sits
+ * within `threshold` RGB distance of SOME bible palette colour. The
+ * denominator is the extracted palette's own mass, not all pixels:
+ * the score measures palette agreement, so an image scores the same
+ * whether its mass is concentrated (flat art) or spread over many
+ * buckets (painterly art). A candidate drawn from the bible palette
+ * scores near 1; an off-palette candidate scores low. Measured fact,
+ * not an AI opinion.
  */
 export function paletteCoverage(
   candidate: ImageFacts,
@@ -127,13 +156,15 @@ export function paletteCoverage(
 ): number {
   const bible = biblePalette.map(hexToRgb);
   let covered = 0;
+  let mass = 0;
   for (const c of candidate.palette) {
+    mass += c.fraction;
     const rgb = hexToRgb(c.hex);
     if (bible.some((b) => colorDistance(rgb, b) <= threshold)) {
       covered += c.fraction;
     }
   }
-  return covered;
+  return mass > 0 ? covered / mass : 0;
 }
 
 // ---------------------------------------------------------------------

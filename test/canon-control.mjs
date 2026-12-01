@@ -104,6 +104,59 @@ const ref = extractImageFacts(pixels(refRuns).rgba, 10, 10);
   );
 }
 
+// 3b. PAINTERLY CONTROL: colour mass spread over many buckets.
+//     A portrait-like candidate whose shades cluster tightly around
+//     the bible colours must still pass, even though its six largest
+//     buckets hold under 10% of its pixels. (Regression control for
+//     the 2026-11-30 cast-grade finding: a fixed top-6 palette capped
+//     coverage at the top-6 mass, and the locked Wrenna portrait
+//     scored 37% against itself.) The drifted twin clusters around
+//     hues shifted 128 in R and must still fail.
+{
+  const offsets = [
+    [0, 0, 0],
+    [24, 0, 0],
+    [-24, 0, 0],
+    [0, 24, 0],
+    [0, -24, 0],
+    [0, 0, 24],
+    [0, 0, -24],
+    [24, 24, 0],
+    [-24, -24, 0],
+    [24, 0, 24],
+    [-24, 0, -24],
+    [0, 24, -24],
+  ];
+  const spread = (centres) =>
+    centres.flatMap(([r, g, b]) => offsets.map(([dr, dg, db]) => [r + dr, g + dg, b + db, 5]));
+  const bibleCentres = [
+    [193, 39, 45],
+    [14, 124, 123],
+    [31, 51, 80],
+    [227, 179, 65],
+    [242, 201, 160],
+    [245, 239, 226],
+  ];
+  const driftCentres = bibleCentres.map(([r, g, b]) => [r > 127 ? r - 128 : r + 128, g, b]);
+
+  const painterly = extractImageFacts(pixels(spread(bibleCentres)).rgba, 20, 18);
+  const top6 = painterly.palette.slice(0, 6).reduce((s, c) => s + c.fraction, 0);
+  assert.ok(top6 < 0.45, `painterly top-6 mass ${top6}`);
+  const covP = paletteCoverage(painterly, FIXTURE_BIBLE.palette);
+  assert.ok(covP >= 0.95, `painterly on-model coverage ${covP}`);
+  const checksP = deterministicChecks(FIXTURE_BIBLE, painterly, painterly);
+  assert.equal(checksP.find((c) => c.id === 'palette-coverage').status, 'pass');
+
+  const painterlyDrift = extractImageFacts(pixels(spread(driftCentres)).rgba, 20, 18);
+  const covPD = paletteCoverage(painterlyDrift, FIXTURE_BIBLE.palette);
+  assert.ok(covPD < 0.45, `painterly drifted coverage ${covPD}`);
+  const checksPD = deterministicChecks(FIXTURE_BIBLE, painterly, painterlyDrift);
+  assert.equal(checksPD.find((c) => c.id === 'palette-coverage').status, 'fail');
+  ok(
+    `painterly palette control: top-6 mass ${top6.toFixed(2)}, on-model coverage ${covP.toFixed(2)} PASS, drifted ${covPD.toFixed(2)} FAIL`,
+  );
+}
+
 // 4. Dimension check: same size passes, different aspect fails.
 {
   const small = extractImageFacts(pixels([[0, 0, 0, 25]]).rgba, 5, 5);
@@ -173,4 +226,4 @@ const ref = extractImageFacts(pixels(refRuns).rgba, 10, 10);
   ok('normalizeTraits: drifting->drift, not-visible->cannot-tell, gaps filled');
 }
 
-console.log(`\nCANON CONTROL: ${passed}/8 checks passed`);
+console.log(`\nCANON CONTROL: ${passed}/9 checks passed`);
