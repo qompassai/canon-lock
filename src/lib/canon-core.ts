@@ -167,6 +167,104 @@ export function paletteCoverage(
   return mass > 0 ? covered / mass : 0;
 }
 
+/**
+ * Strengthened statistic, term 2 (2026-12-02): per-colour PRESENCE.
+ * The fraction of bible palette colours that appear in the candidate
+ * at all — some candidate colour within `threshold` RGB distance.
+ * Coverage is mass-weighted and one-directional: a candidate that
+ * drops a bible colour entirely and redistributes its mass over the
+ * remaining on-palette colours keeps a high coverage. Presence is
+ * unweighted and counts the absence, whatever the mass. An authored
+ * bible can list a colour the reference art itself never uses (the
+ * Faye fixture bible does), so identity against an authored bible
+ * floors at 5/6, not 1 — the thresholds are derived from that
+ * evidence and shared with the fleet core (PARITY.md).
+ */
+export function palettePresence(
+  candidate: ImageFacts,
+  biblePalette: string[],
+  threshold = 64,
+): number {
+  if (biblePalette.length === 0) return 0;
+  const cand = candidate.palette.map((c) => hexToRgb(c.hex));
+  let found = 0;
+  for (const h of biblePalette) {
+    const b = hexToRgb(h);
+    if (cand.some((c) => colorDistance(b, c) <= threshold)) found += 1;
+  }
+  return found / biblePalette.length;
+}
+
+/** The 4-bit-per-channel quantisation bucket of a colour, packed
+ *  into one number so buckets sort in (r, g, b) order. A palette
+ *  entry's hex is its bucket's average colour, which always lies
+ *  inside the bucket's cell, so re-quantising the hex recovers the
+ *  bucket exactly. */
+function bucketKey(rgb: [number, number, number]): number {
+  return ((rgb[0] >> 4) * 16 + (rgb[1] >> 4)) * 16 + (rgb[2] >> 4);
+}
+
+/**
+ * Strengthened statistic, term 3 (2026-12-02): HISTOGRAM DISTANCE
+ * between the candidate's and the reference's colour distributions —
+ * total variation distance (half the L1 distance) over quantisation
+ * buckets, each side normalised by its own extracted palette mass.
+ * Unlike coverage there is NO tolerance ball: mass that moved to a
+ * different bucket counts in full, wherever it landed. That is what
+ * makes a channel swap on a near-achromatic palette visible at all:
+ * the swap leaves every swapped colour within tolerance 64 of SOME
+ * bible colour (coverage and presence stay 1.0), but the skin and
+ * accent mass lands in different buckets (Prima keeper vs her swap:
+ * 0.7559). The cost is sensitivity to legitimate redistribution —
+ * same-character stills measure up to ~0.59 — so the fail line sits
+ * at 0.80 and the warn band routes to review rather than
+ * hard-stopping. Summation runs over bucket keys in sorted order so
+ * both implementations produce the identical float.
+ */
+export function histogramDistance(reference: ImageFacts, candidate: ImageFacts): number {
+  const distMap = (facts: ImageFacts): { map: Map<number, number>; mass: number } => {
+    const map = new Map<number, number>();
+    let mass = 0;
+    for (const c of facts.palette) {
+      mass += c.fraction;
+      const k = bucketKey(hexToRgb(c.hex));
+      map.set(k, (map.get(k) ?? 0) + c.fraction);
+    }
+    return { map, mass };
+  };
+  const a = distMap(reference);
+  const b = distMap(candidate);
+  if (a.mass === 0 && b.mass === 0) return 0;
+  if (a.mass === 0 || b.mass === 0) return 1;
+  const keys = [...new Set([...a.map.keys(), ...b.map.keys()])].sort((x, y) => x - y);
+  let sum = 0;
+  for (const k of keys) {
+    const x = (a.map.get(k) ?? 0) / a.mass;
+    const y = (b.map.get(k) ?? 0) / b.mass;
+    sum += Math.abs(x - y);
+  }
+  return 0.5 * sum;
+}
+
+/** Verdict thresholds for the strengthened terms (shared with the
+ *  fleet core; see PARITY.md for the evidence they derive from). */
+export const PRESENCE_PASS = 0.8;
+export const PRESENCE_WARN = 0.55;
+export const HISTOGRAM_PASS = 0.6;
+export const HISTOGRAM_WARN = 0.8;
+
+export function presenceStatus(presence: number): CheckStatus {
+  if (presence >= PRESENCE_PASS) return 'pass';
+  if (presence >= PRESENCE_WARN) return 'warn';
+  return 'fail';
+}
+
+export function histogramStatus(distance: number): CheckStatus {
+  if (distance <= HISTOGRAM_PASS) return 'pass';
+  if (distance <= HISTOGRAM_WARN) return 'warn';
+  return 'fail';
+}
+
 // ---------------------------------------------------------------------
 // Deterministic checks (run locally, before any AI call)
 // ---------------------------------------------------------------------
@@ -209,6 +307,25 @@ export function deterministicChecks(
     detail:
       `${(coverage * 100).toFixed(0)}% of the candidate's dominant colours ` +
       `fall inside the bible palette (${bible.palette.join(', ')})`,
+  });
+
+  const presence = palettePresence(candidate, bible.palette);
+  checks.push({
+    id: 'palette-presence',
+    label: 'Palette presence',
+    status: presenceStatus(presence),
+    detail:
+      `${(presence * 100).toFixed(0)}% of the bible palette colours ` + 'appear in the candidate',
+  });
+
+  const hist = histogramDistance(reference, candidate);
+  checks.push({
+    id: 'histogram-distance',
+    label: 'Histogram distance',
+    status: histogramStatus(hist),
+    detail:
+      `histogram distance ${hist.toFixed(4)} between candidate and reference ` +
+      'colour distributions (0 = identical)',
   });
 
   const candHexes = candidate.palette.map((c) => c.hex).join(', ');

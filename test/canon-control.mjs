@@ -20,8 +20,10 @@ import {
   extractImageFacts,
   FIXTURE_BIBLE,
   FIXTURE_PLANTED_DRIFTS,
+  histogramDistance,
   normalizeTraits,
   paletteCoverage,
+  palettePresence,
   TRAITS,
 } from '../src/lib/canon-core.ts';
 
@@ -157,6 +159,85 @@ const ref = extractImageFacts(pixels(refRuns).rgba, 10, 10);
   );
 }
 
+// 3c. PRESENCE CONTROL (2026-12-02 strengthening): a candidate that
+//     drops a bible colour and redistributes its mass over the
+//     remaining on-palette colours keeps coverage ~1 but loses
+//     presence. The block-3 drifted candidate loses four of six.
+{
+  const onModel = extractImageFacts(pixels(refRuns).rgba, 10, 10);
+  const presOn = palettePresence(onModel, FIXTURE_BIBLE.palette);
+  assert.equal(presOn, 1);
+  const checksOn = deterministicChecks(FIXTURE_BIBLE, ref, onModel);
+  assert.equal(checksOn.find((c) => c.id === 'palette-presence').status, 'pass');
+
+  const dropped = extractImageFacts(
+    pixels([
+      [193, 39, 45, 40],
+      [242, 201, 160, 26],
+      [31, 51, 80, 20],
+      [245, 239, 226, 10],
+      [14, 124, 123, 4],
+    ]).rgba,
+    10,
+    10,
+  );
+  const covDrop = paletteCoverage(dropped, FIXTURE_BIBLE.palette);
+  assert.ok(covDrop >= 0.99, `dropped-colour coverage ${covDrop}`);
+  const presDrop = palettePresence(dropped, FIXTURE_BIBLE.palette);
+  assert.ok(Math.abs(presDrop - 5 / 6) < 1e-12, `dropped-colour presence ${presDrop}`);
+
+  const drifted = extractImageFacts(
+    pixels([
+      [198, 44, 120, 40],
+      [242, 201, 160, 25],
+      [92, 52, 130, 20],
+      [214, 226, 214, 10],
+      [36, 86, 200, 3],
+      [250, 250, 250, 2],
+    ]).rgba,
+    10,
+    10,
+  );
+  const presDrift = palettePresence(drifted, FIXTURE_BIBLE.palette);
+  assert.ok(Math.abs(presDrift - 2 / 6) < 1e-12, `drifted presence ${presDrift}`);
+  const checksDrift = deterministicChecks(FIXTURE_BIBLE, ref, drifted);
+  assert.equal(checksDrift.find((c) => c.id === 'palette-presence').status, 'fail');
+  ok(
+    `presence control: on-model ${presOn.toFixed(2)} PASS, dropped-colour ${presDrop.toFixed(2)} at coverage ${covDrop.toFixed(2)}, drifted ${presDrift.toFixed(2)} FAIL`,
+  );
+}
+
+// 3d. HISTOGRAM CONTROL (2026-12-02 strengthening): identical facts
+//     sit at distance 0; the block-3 drifted candidate — whose mass
+//     moved buckets wholesale — lands in the warn band; the 3b
+//     painterly drift twin, whose every bucket shifted, fails.
+{
+  const onModel = extractImageFacts(pixels(refRuns).rgba, 10, 10);
+  assert.equal(histogramDistance(ref, onModel), 0);
+  const checksOn = deterministicChecks(FIXTURE_BIBLE, ref, onModel);
+  assert.equal(checksOn.find((c) => c.id === 'histogram-distance').status, 'pass');
+
+  const drifted = extractImageFacts(
+    pixels([
+      [198, 44, 120, 40],
+      [242, 201, 160, 25],
+      [92, 52, 130, 20],
+      [214, 226, 214, 10],
+      [36, 86, 200, 3],
+      [250, 250, 250, 2],
+    ]).rgba,
+    10,
+    10,
+  );
+  const tvDrift = histogramDistance(ref, drifted);
+  assert.ok(tvDrift > 0.6 && tvDrift <= 0.8, `drifted histogram distance ${tvDrift}`);
+  const checksDrift = deterministicChecks(FIXTURE_BIBLE, ref, drifted);
+  assert.equal(checksDrift.find((c) => c.id === 'histogram-distance').status, 'warn');
+  ok(
+    `histogram control: identical 0.0000 PASS, drifted ${tvDrift.toFixed(4)} WARN (fail band exercised in the fleet core's swap control)`,
+  );
+}
+
 // 4. Dimension check: same size passes, different aspect fails.
 {
   const small = extractImageFacts(pixels([[0, 0, 0, 25]]).rgba, 5, 5);
@@ -226,4 +307,4 @@ const ref = extractImageFacts(pixels(refRuns).rgba, 10, 10);
   ok('normalizeTraits: drifting->drift, not-visible->cannot-tell, gaps filled');
 }
 
-console.log(`\nCANON CONTROL: ${passed}/9 checks passed`);
+console.log(`\nCANON CONTROL: ${passed}/11 checks passed`);
